@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels: { app: backend, app.kubernetes.io/part-of: devops-tasks-board }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: backend }
+  template:
+    metadata:
+      labels: { app: backend }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: backend
+          # Image construite dans le Docker de Minikube (eval $(minikube docker-env)) : pas de pull.
+          image: tasks/backend:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PORT
+              valueFrom: { configMapKeyRef: { name: tasks-config, key: PORT } }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: tasks-secret, key: DATABASE_URL } }
+          # Liveness : le process répond, sinon Kubernetes redémarre le conteneur.
+          livenessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          # Readiness : PostgreSQL joignable, sinon le pod est retiré du Service (pas de trafic).
+          readinessProbe:
+            httpGet: { path: /ready, port: 3000 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

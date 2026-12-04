@@ -16,4 +16,6 @@ COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 # Adresse du backend vue depuis le conteneur, injectée au démarrage (compose, ConfigMap Kubernetes).
 ENV API_URL=http://backend:3000
+# Expose le DNS de /etc/resolv.conf au gabarit (variable NGINX_LOCAL_RESOLVERS).
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 EXPOSE 8080

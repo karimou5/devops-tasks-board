@@ -8,9 +8,15 @@ server {
   add_header X-Frame-Options DENY always;
   add_header Referrer-Policy strict-origin-when-cross-origin always;
 
+  # DNS résolu à chaque requête (et non au démarrage) : nginx démarre même si le backend
+  # n'existe pas encore, et suit ses changements d'IP. NGINX_LOCAL_RESOLVERS = DNS du conteneur.
+  resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+  set $backend ${API_URL};
+
   # /api/tasks -> ${API_URL}/tasks
   location /api/ {
-    proxy_pass ${API_URL}/;
+    rewrite ^/api/(.*)$ /$1 break;
+    proxy_pass $backend;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   }
 

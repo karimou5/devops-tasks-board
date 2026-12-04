@@ -1,0 +1,16 @@
+# Configuration non sensible, modifiable sans rebuild des images.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tasks-config
+  labels: { app.kubernetes.io/part-of: devops-tasks-board }
+data:
+  # Frontend : nginx relaie /api vers cette adresse (DNS interne du Service backend).
+  # Nom complet obligatoire : le resolver de nginx n'utilise pas les domaines de recherche.
+  API_URL: "http://backend-service.default.svc.cluster.local:3000"
+  # Backend : port d'écoute.
+  PORT: "3000"
+  # Base de données, hors identifiants.
+  DB_HOST: "postgres-service"
+  DB_PORT: "5432"
+  DB_NAME: "tasksdb"
