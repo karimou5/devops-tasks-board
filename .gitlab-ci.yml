@@ -1,0 +1,50 @@
+# Équivalent GitLab CI des jobs demandés par l'énoncé.
+# Le pipeline exécuté réellement est GitHub Actions : .github/workflows/ci-cd.yml
+stages: [quality, test, build]
+
+default:
+  image: node:22-alpine
+
+lint_backend:
+  stage: quality
+  script:
+    - cd backend
+    - npm ci
+    - npm run lint
+    - npm audit --omit=dev --audit-level=high
+
+test_backend:
+  stage: test
+  services:
+    - name: postgres:15-alpine
+      alias: db
+  variables:
+    POSTGRES_DB: tasksdb
+    POSTGRES_USER: devops
+    POSTGRES_PASSWORD: devops
+    DATABASE_URL: postgres://devops:devops@db:5432/tasksdb
+  script:
+    - apk add --no-cache bash postgresql15-client
+    - ./infra/db/bootstrap_db.sh
+    - cd backend
+    - npm ci
+    - npm test
+
+build_frontend:
+  stage: build
+  script:
+    - cd frontend
+    - npm ci
+    - npm run build
+  artifacts:
+    paths: [frontend/dist]
+    expire_in: 1 week
+
+build_docker_images:
+  stage: build
+  image: docker:27
+  services: [docker:27-dind]
+  needs: [lint_backend, test_backend]
+  script:
+    - docker build -t tasks/backend:$CI_COMMIT_SHORT_SHA ./backend
+    - docker build -t tasks/frontend:$CI_COMMIT_SHORT_SHA ./frontend

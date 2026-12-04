@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 
+const VERSION = process.env.RENDER_GIT_COMMIT || process.env.APP_VERSION || 'dev';
+
 export const STATUSES = ['todo', 'doing', 'done'];
 export const PRIORITIES = ['basse', 'normale', 'haute', 'critique'];
 export const TYPES = ['general', 'ci_cd', 'securite', 'infra', 'monitoring'];
@@ -48,7 +50,9 @@ export function createApp(db, { corsOrigin = '*' } = {}) {
 
   // Liveness : le process répond. Ne touche pas la base, sinon une panne
   // PostgreSQL ferait redémarrer le backend en boucle pour rien.
-  app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+  // version = commit déployé (RENDER_GIT_COMMIT est fourni par Render) : la CI s'en sert
+  // pour vérifier que le nouveau code est bien en ligne.
+  app.get('/health', (_req, res) => res.json({ status: 'ok', version: VERSION }));
 
   // Readiness : prêt à servir du trafic seulement si la base répond.
   app.get('/ready', async (_req, res) => {

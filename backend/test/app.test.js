@@ -32,7 +32,7 @@ test('GET /health répond ok sans toucher la base', async () => {
   await withServer(db, async (base) => {
     const res = await fetch(`${base}/health`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { status: 'ok' });
+    assert.equal((await res.json()).status, 'ok');
     assert.equal(db.calls.length, 0);
   });
 });
