@@ -92,6 +92,7 @@ input, select, textarea {
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: 8px;
+  font-size: 14px;
   font-weight: 400;
 }
 textarea { resize: vertical; }

@@ -165,7 +165,9 @@ export default function App() {
               />
             </label>
             <label>
-              Description <span className="optional">facultatif</span>
+              <span>
+                Description <span className="optional">facultatif</span>
+              </span>
               <textarea value={form.description} onChange={setField('description')} rows={2} maxLength={2000} />
             </label>
             <label>
