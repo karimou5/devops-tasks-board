@@ -1,0 +1,52 @@
+# Blueprint Render : décrit l'infrastructure cloud du projet (Infrastructure as Code).
+# Recréer tout l'environnement : Render > New > Blueprint > ce dépôt.
+# Les déploiements sont déclenchés par la CI (deploy hooks), pas par Render lui-même :
+# un commit qui casse les tests n'est jamais déployé.
+databases:
+  - name: devops-tasks-db
+    plan: free            # expire 30 jours après sa création : voir README > Restauration
+    region: frankfurt
+    postgresMajorVersion: "16"
+    databaseName: tasksdb
+    user: devops
+    ipAllowList:
+      - source: 0.0.0.0/0
+        description: CI GitHub Actions (IP variables), accès protégé par mot de passe + TLS
+
+services:
+  - type: web
+    name: devops-tasks-board-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/server.js
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: devops-tasks-db
+          property: connectionString   # URL interne au réseau Render
+      - key: CORS_ORIGIN
+        value: https://devops-tasks-board-rm2q.onrender.com
+
+  - type: web
+    runtime: static
+    name: devops-tasks-board
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_URL
+        value: https://devops-tasks-board-api.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
