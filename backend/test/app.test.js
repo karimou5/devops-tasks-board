@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, validateTask } from '../src/app.js';
+import { hashPassword, signToken } from '../src/auth.js';
+
+const SECRET = 'secret-de-test';
+const AUTH = { authorization: `Bearer ${signToken({ id: 1, username: 'demo' }, SECRET)}` };
 
 // Fausse base : enregistre les requêtes et renvoie ce qu'on lui demande.
 function fakeDb(handler = () => ({ rows: [] })) {
@@ -15,7 +19,7 @@ function fakeDb(handler = () => ({ rows: [] })) {
 }
 
 async function withServer(db, fn) {
-  const server = createApp(db).listen(0);
+  const server = createApp(db, { jwtSecret: SECRET }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
@@ -25,7 +29,11 @@ async function withServer(db, fn) {
   }
 }
 
-const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const json = (body, headers = AUTH) => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json', ...headers },
+  body: JSON.stringify(body),
+});
 
 test('GET /health répond ok sans toucher la base', async () => {
   const db = fakeDb();
@@ -50,7 +58,7 @@ test('GET /ready renvoie 503 si la base est injoignable', async () => {
 test('GET /tasks renvoie les lignes de la base', async () => {
   const rows = [{ id: 1, title: 'Ajouter un scan SAST', status: 'todo' }];
   await withServer(fakeDb(() => ({ rows })), async (base) => {
-    const res = await fetch(`${base}/tasks`);
+    const res = await fetch(`${base}/tasks`, { headers: AUTH });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), rows);
   });
@@ -98,7 +106,7 @@ test('une erreur SQL inattendue donne 500 sans fuite de détail', async () => {
     throw new Error('relation "tasks" does not exist');
   });
   await withServer(db, async (base) => {
-    const res = await fetch(`${base}/projects`);
+    const res = await fetch(`${base}/projects`, { headers: AUTH });
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'internal_error' });
   });
@@ -107,4 +115,29 @@ test('une erreur SQL inattendue donne 500 sans fuite de détail', async () => {
 test('validateTask rejette les valeurs hors liste', () => {
   const { errors } = validateTask({ title: 'ok', type: 'x', priority: 'y', status: 'z', project_id: -1 });
   assert.equal(errors.length, 4);
+});
+
+test('les routes métier exigent un jeton valide', async () => {
+  const db = fakeDb();
+  await withServer(db, async (base) => {
+    assert.equal((await fetch(`${base}/tasks`)).status, 401);
+    const forged = signToken({ id: 1, username: 'demo' }, 'autre-secret');
+    assert.equal((await fetch(`${base}/projects`, { headers: { authorization: `Bearer ${forged}` } })).status, 401);
+    assert.equal(db.calls.length, 0);
+  });
+});
+
+test('POST /auth/login : bon mot de passe -> jeton, mauvais ou compte inconnu -> 401', async () => {
+  const password_hash = await hashPassword('DevOps2027!');
+  const db = fakeDb((_sql, [username] = []) => ({ rows: username === 'demo' ? [{ id: 1, username, password_hash }] : [] }));
+  await withServer(db, async (base) => {
+    const ok = await fetch(`${base}/auth/login`, json({ username: 'demo', password: 'DevOps2027!' }, {}));
+    assert.equal(ok.status, 200);
+    const { token } = await ok.json();
+    assert.equal((await fetch(`${base}/tasks`, { headers: { authorization: `Bearer ${token}` } })).status, 200);
+
+    assert.equal((await fetch(`${base}/auth/login`, json({ username: 'demo', password: 'faux' }, {}))).status, 401);
+    assert.equal((await fetch(`${base}/auth/login`, json({ username: 'inconnu', password: 'x' }, {}))).status, 401);
+    assert.equal((await fetch(`${base}/auth/login`, json({ username: 'demo' }, {}))).status, 400);
+  });
 });

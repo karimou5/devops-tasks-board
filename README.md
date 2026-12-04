@@ -12,6 +12,8 @@ menée du laptop au cloud : Docker Compose, Kubernetes (Minikube), CI/CD GitHub 
 | Local (Compose) | http://localhost:5173 (API : http://localhost:3000) |
 | Kubernetes | `minikube service frontend-service` (NodePort 30080) |
 
+**Compte de démonstration : `demo` / `DevOps2027!`** (bouton « Remplir » sur la page de connexion).
+
 > Render gratuit : le backend s'endort après 15 min sans trafic, le premier appel prend jusqu'à ~1 min
 > (l'interface l'indique). La base gratuite expire 30 jours après sa création (voir [Restauration](#restauration-de-la-base)).
 
@@ -42,6 +44,7 @@ Trois tiers, mêmes images partout :
   backend, donc le navigateur n'appelle qu'une seule origine. Sur Render, Static Site qui appelle l'API
   par `VITE_API_URL`.
 - **Backend** : Express 5 + `pg`. API REST, validation des entrées, requêtes paramétrées, arrêt propre sur `SIGTERM`.
+  Authentification par jeton JWT : `/projects` et `/tasks` refusent toute requête sans jeton valide.
 - **Base** : PostgreSQL. Schéma et données de démo dans un seul script idempotent, `infra/db/init_db.sql`.
 
 ### API
@@ -50,10 +53,25 @@ Trois tiers, mêmes images partout :
 | --- | --- | --- |
 | GET | `/health` | Liveness : le process répond (ne touche pas la base). Renvoie aussi le commit déployé. |
 | GET | `/ready` | Readiness : 200 si PostgreSQL répond, 503 sinon. |
+| POST | `/auth/login` | `{ username, password }` -> `{ token, user }`. 401 si identifiants faux. |
 | GET | `/projects` | Liste des projets. |
 | GET | `/tasks` | Liste des tâches avec le nom du projet. |
 | POST | `/tasks` | Crée une tâche (`title` obligatoire, `project_id`, `type`, `priority`, `status`). |
 | PATCH | `/tasks/:id` | Change le statut (déplacement dans le kanban). |
+
+## Authentification
+
+1. La page de connexion envoie identifiant et mot de passe à `POST /auth/login`.
+2. Le backend relit l'utilisateur dans la table `users` et compare le mot de passe avec son hash **scrypt**
+   (sel aléatoire, comparaison en temps constant). Le mot de passe n'est jamais stocké en clair.
+3. S'il est bon, le backend renvoie un **JWT** signé avec `JWT_SECRET`, valable 8 h.
+4. Le frontend garde la session dans `localStorage` et envoie `Authorization: Bearer <jeton>` à chaque appel.
+5. Sans jeton, avec un jeton expiré ou signé avec une autre clé : réponse 401, retour à la page de connexion.
+
+Un compte inconnu et un mauvais mot de passe donnent la même réponse et le même temps de calcul : on ne peut
+pas deviner quels comptes existent. `JWT_SECRET` vient de l'environnement (Compose, Secret Kubernetes,
+variable Render), jamais du code de production. Ajouter un compte :
+`node backend/scripts/hash-password.js 'mot de passe'` puis insérer le hash dans `users`.
 
 ## Choix techniques
 
@@ -127,7 +145,7 @@ Le script :
 | Ressource | Contenu |
 | --- | --- |
 | `configmap.yaml` (`tasks-config`) | `API_URL` du frontend, `PORT` du backend, `DB_HOST` / `DB_PORT` / `DB_NAME` (sans identifiants) |
-| `secret.yaml` (`tasks-secret`) | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `DATABASE_URL` complète (valeurs de démo Minikube) |
+| `secret.yaml` (`tasks-secret`) | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `DATABASE_URL` complète, `JWT_SECRET` (valeurs de démo Minikube) |
 | `postgres-deployment.yaml` | PostgreSQL + PVC 1 Gi, stratégie `Recreate`, sondes `pg_isready` |
 | `backend-deployment.yaml` | 2 réplicas, liveness `/health`, readiness `/ready`, limites CPU/mémoire |
 | `frontend-deployment.yaml` | 2 réplicas nginx, sondes HTTP |
@@ -175,6 +193,7 @@ Infrastructure décrite dans `render.yaml`, région Frankfurt, offre gratuite :
 - **Base** `devops-tasks-db` : PostgreSQL 16 managé.
 - **Backend** `devops-tasks-board-api` : Web Service Node, `rootDir: backend`, `node src/server.js`,
   health check `/health`. Variables : `DATABASE_URL` (URL interne de la base), `CORS_ORIGIN` (URL du frontend),
+  `JWT_SECRET` (64 caractères aléatoires, `openssl rand -hex 32`),
   `PORT` fourni par Render.
 - **Frontend** `devops-tasks-board` : Static Site, `npm ci && npm run build`, publie `dist`,
   `VITE_API_URL` = URL du backend, réécriture `/* -> /index.html`.
@@ -199,7 +218,7 @@ La base gratuite actuelle expire le **3 janvier 2027**. Procédure quand une bas
 4. Redéployer : relancer le workflow (Actions > CI/CD > Run workflow) ou pousser sur `main`.
    Le job `deploy_render` exécute `bootstrap_db.sh` avant de déployer, donc la base est recréée automatiquement.
    (À la main : `DATABASE_URL=<URL externe> ./infra/db/bootstrap_db.sh`.)
-5. Vérifier : https://devops-tasks-board-api.onrender.com/tasks renvoie les 8 tâches de démo.
+5. Vérifier : se connecter avec `demo` / `DevOps2027!` sur le frontend, les 8 tâches de démo s'affichent.
 
 ## Tests
 
@@ -211,11 +230,13 @@ DATABASE_URL=postgres://devops:devops@localhost:55432/tasksdb npm test   # + int
 ```
 
 Les tests unitaires couvrent les routes, la validation, les erreurs SQL (500 sans fuite de détail) et
-la clé étrangère inconnue. Le test d'intégration crée une tâche et la relit depuis PostgreSQL.
+la clé étrangère inconnue, la connexion (bon et mauvais mot de passe, compte inconnu) et le refus des jetons absents
+ou falsifiés. Le test d'intégration se connecte avec le compte de démo, crée une tâche et la relit depuis PostgreSQL.
 
 ## Sécurité (DevSecOps)
 
 - Aucun secret de production dans le dépôt : variables Render et secrets GitHub.
+- Mots de passe hachés avec scrypt, JWT à algorithme imposé (HS256) et durée limitée, routes métier protégées.
 - Requêtes SQL paramétrées, validation des entrées, corps JSON limité à 10 ko, erreurs internes masquées.
 - Conteneurs non root, système de fichiers en lecture seule pour le backend, capacités Linux retirées.
 - `npm audit` bloquant dans la CI, en-têtes de sécurité nginx, CORS restreint en production.

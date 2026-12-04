@@ -100,10 +100,13 @@ jobs:
           docker network create ci
           docker run -d --name db --network ci -e POSTGRES_DB=tasksdb -e POSTGRES_USER=devops -e POSTGRES_PASSWORD=devops \
             -v "$PWD/infra/db/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql:ro" postgres:15-alpine
-          docker run -d --name backend --network ci -e DATABASE_URL=postgres://devops:devops@db:5432/tasksdb tasks/backend:${{ github.sha }}
+          docker run -d --name backend --network ci -e DATABASE_URL=postgres://devops:devops@db:5432/tasksdb -e JWT_SECRET=ci-secret tasks/backend:${{ github.sha }}
           docker run -d --name frontend --network ci -p 8080:8080 -e API_URL=http://backend:3000 tasks/frontend:${{ github.sha }}
           for i in $(seq 1 30); do curl -fs http://localhost:8080/api/ready && break; sleep 2; done
-          curl -fs http://localhost:8080/api/tasks | grep -q '"title"'
+          token=$(curl -fs -X POST http://localhost:8080/api/auth/login -H 'content-type: application/json' \
+            -d '{"username":"demo","password":"DevOps2027!"}' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/tasks)" = 401
+          curl -fs http://localhost:8080/api/tasks -H "authorization: Bearer $token" | grep -q '"title"'
           curl -fs http://localhost:8080/ | grep -q 'DevOps Tasks Board'
 
   deploy_render:
@@ -146,6 +149,8 @@ jobs:
       - name: Tests de fumée sur Render
         run: |
           curl -fsS "$BACKEND_URL/ready"
-          curl -fsS "$BACKEND_URL/tasks" | grep -q '"title"'
+          token=$(curl -fsS -X POST "$BACKEND_URL/auth/login" -H 'content-type: application/json' \
+            -d '{"username":"demo","password":"DevOps2027!"}' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+          curl -fsS "$BACKEND_URL/tasks" -H "authorization: Bearer $token" | grep -q '"title"'
           for i in $(seq 1 20); do curl -fs "$FRONTEND_URL" | grep -q 'DevOps Tasks Board' && exit 0; sleep 15; done
           echo "::error::Frontend injoignable"; exit 1

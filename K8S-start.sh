@@ -36,7 +36,11 @@ for d in postgres backend frontend; do
   kubectl rollout status "deployment/$d" --timeout=180s
 done
 
+# Rejoue le script SQL (idempotent) : une base déjà créée reçoit les nouvelles tables (ex. users).
+kubectl exec -i deploy/postgres -- sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < infra/db/init_db.sql
+
 kubectl get pods,svc
 echo
 echo "Frontend : $(minikube service frontend-service --url)"
 echo "(ou : minikube service frontend-service pour l'ouvrir dans le navigateur)"
+echo "Compte de démo : demo / DevOps2027!"

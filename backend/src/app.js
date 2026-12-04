@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { requireAuth, signToken, verifyPassword } from './auth.js';
 
 const VERSION = process.env.RENDER_GIT_COMMIT || process.env.APP_VERSION || 'dev';
 
@@ -38,14 +39,15 @@ export function validateTask(body = {}) {
 }
 
 // db : tout objet qui expose query(sql, params) comme un pg.Pool (injecté pour les tests).
-export function createApp(db, { corsOrigin = '*' } = {}) {
+export function createApp(db, { corsOrigin = '*', jwtSecret } = {}) {
+  if (!jwtSecret) throw new Error('jwtSecret obligatoire');
   const app = express();
   app.disable('x-powered-by');
   app.use(cors({ origin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map((o) => o.trim()) }));
   app.use(express.json({ limit: '10kb' }));
 
   app.get('/', (_req, res) => {
-    res.json({ name: 'devops-tasks-board-api', endpoints: ['/health', '/ready', '/projects', '/tasks'] });
+    res.json({ name: 'devops-tasks-board-api', endpoints: ['/health', '/ready', '/auth/login', '/projects', '/tasks'] });
   });
 
   // Liveness : le process répond. Ne touche pas la base, sinon une panne
@@ -63,6 +65,25 @@ export function createApp(db, { corsOrigin = '*' } = {}) {
       res.status(503).json({ status: 'db_unavailable' });
     }
   });
+
+  app.post('/auth/login', async (req, res) => {
+    const { username, password } = req.body ?? {};
+    if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
+      return res.status(400).json({ error: 'validation', details: ['username et password sont obligatoires'] });
+    }
+    const { rows } = await db.query('SELECT id, username, password_hash FROM users WHERE username = $1', [
+      username.trim(),
+    ]);
+    const user = rows[0];
+    // Même réponse pour un compte inconnu et un mauvais mot de passe.
+    if (!(await verifyPassword(password, user?.password_hash))) {
+      return res.status(401).json({ error: 'identifiants_invalides' });
+    }
+    res.json({ token: signToken(user, jwtSecret), user: { id: user.id, username: user.username } });
+  });
+
+  // Tout ce qui suit exige d'être connecté.
+  app.use(['/projects', '/tasks'], requireAuth(jwtSecret));
 
   app.get('/projects', async (_req, res) => {
     const { rows } = await db.query('SELECT id, name, description FROM projects ORDER BY id');

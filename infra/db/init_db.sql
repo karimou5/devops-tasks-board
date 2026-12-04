@@ -24,8 +24,22 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Comptes de connexion. Mot de passe haché avec scrypt (sel aléatoire), jamais stocké en clair.
+CREATE TABLE IF NOT EXISTS users (
+  id            SERIAL PRIMARY KEY,
+  username      VARCHAR(50) NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE INDEX IF NOT EXISTS idx_tasks_project_id ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+
+-- Compte de démonstration (public, documenté dans le README) : demo / DevOps2027!
+-- Hash généré par : cd backend && node scripts/hash-password.js 'DevOps2027!'
+INSERT INTO users (username, password_hash) VALUES
+  ('demo', 'scrypt$dabdba53fa65c90c3dc6d5abaf019336$61e8543452af01ee7dab8e374437b9270bf130b7bdf81ff6c747f5d9a0ef497de0fa947297268000196f6a27cb8099e8b4669c0dca5c30662aba3e038f88c644')
+ON CONFLICT (username) DO NOTHING;
 
 INSERT INTO projects (name, description) VALUES
   ('DevOps Tasks Board', 'Le projet fil rouge : app 3 tiers du laptop au cloud'),

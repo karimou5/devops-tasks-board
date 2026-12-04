@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, API_URL } from './api.js';
+import { api, API_URL, loadSession, saveSession, setUnauthorizedHandler } from './api.js';
+import Login from './Login.jsx';
 
 const COLUMNS = [
   { status: 'todo', label: 'À faire', hint: 'Pas encore commencé' },
@@ -24,7 +25,7 @@ const labelOf = (list, value) => list.find((item) => item.value === value)?.labe
 const EMPTY_FORM = { title: '', description: '', project_id: '', type: 'general', priority: 'normale', status: 'todo' };
 const formatDate = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 
-export default function App() {
+function Board({ user, onLogout }) {
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -122,6 +123,14 @@ export default function App() {
               <h1>DevOps Tasks Board</h1>
               <p className="tagline">Suivi des tâches DevOps / DevSecOps, du laptop au cloud.</p>
             </div>
+          </div>
+          <div className="session">
+            <span>
+              Connecté : <strong>{user.username}</strong>
+            </span>
+            <button type="button" className="btn-logout" onClick={onLogout}>
+              Se déconnecter
+            </button>
           </div>
           <div className="api-status" title={API_URL}>
             <span className={`dot ${apiUp === null ? 'pending' : apiUp ? 'up' : 'down'}`} aria-hidden="true" />
@@ -331,4 +340,33 @@ export default function App() {
       </main>
     </>
   );
+}
+
+export default function App() {
+  const [session, setSession] = useState(loadSession);
+  const [expired, setExpired] = useState(false);
+
+  const logout = useCallback((isExpired = false) => {
+    saveSession(null);
+    setSession(null);
+    setExpired(isExpired);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => logout(true));
+  }, [logout]);
+
+  if (!session) {
+    return (
+      <Login
+        expired={expired}
+        onLogin={(s) => {
+          saveSession(s);
+          setSession(s);
+          setExpired(false);
+        }}
+      />
+    );
+  }
+  return <Board user={session.user} onLogout={() => logout(false)} />;
 }

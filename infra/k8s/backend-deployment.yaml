@@ -26,6 +26,8 @@ spec:
               valueFrom: { configMapKeyRef: { name: tasks-config, key: PORT } }
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: tasks-secret, key: DATABASE_URL } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: tasks-secret, key: JWT_SECRET } }
           # Liveness : le process répond, sinon Kubernetes redémarre le conteneur.
           livenessProbe:
             httpGet: { path: /health, port: 3000 }

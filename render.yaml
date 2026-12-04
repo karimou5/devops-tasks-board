@@ -31,6 +31,8 @@ services:
         fromDatabase:
           name: devops-tasks-db
           property: connectionString   # URL interne au réseau Render
+      - key: JWT_SECRET
+        generateValue: true          # Render génère une clé aléatoire
       - key: CORS_ORIGIN
         value: https://devops-tasks-board-rm2q.onrender.com
 

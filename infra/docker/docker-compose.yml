@@ -28,6 +28,7 @@ services:
     environment:
       PORT: 3000
       DATABASE_URL: "postgres://devops:devops@db:5432/tasksdb"
+      JWT_SECRET: "jwt-secret-demo-local-uniquement"   # signe les jetons de connexion
     ports:
       - "3000:3000"
     depends_on:
